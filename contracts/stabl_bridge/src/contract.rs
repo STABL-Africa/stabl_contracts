@@ -23,6 +23,8 @@ pub trait TmmContract {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeError {
     ContractConfigInvalid = 1000,
+    InvalidExpiry = 1001,
+    InvalidAmount = 1002,
 }
 
 #[contracttype]
@@ -61,8 +63,18 @@ impl StablBridge {
         destination_domain: u32,
         mint_recipient: BytesN<32>,
         max_fee: i128,
+        expiry_ledger: u32,
     ) {
         caller.require_auth();
+        let current_ledger = e.ledger().sequence();
+        if expiry_ledger < current_ledger || expiry_ledger > current_ledger + 100 {
+            panic_with_error!(e, BridgeError::InvalidExpiry);
+        }
+
+        if max_fee % 10 != 0 || amount % 10 != 0 {
+            panic_with_error!(e, BridgeError::InvalidAmount);
+        }
+
         let StablBridgeData(tmm, burn_token) = e
             .storage()
             .instance()
@@ -72,8 +84,8 @@ impl StablBridge {
         let tmm_client = TmmClient::new(e, &tmm);
         let destination_caller = BytesN::from_array(e, &[0u8; 32]);
         let hook_data = Bytes::from_slice(e, &Self::FORWARD_HOOK);
-        let live_until_ledger = (e.ledger().sequence() + 50).next_multiple_of(50);
-        token::Client::new(e, &burn_token).approve(&caller, &tmm, &amount, &live_until_ledger);
+
+        token::Client::new(e, &burn_token).approve(&caller, &tmm, &amount, &expiry_ledger);
 
         tmm_client.deposit_for_burn_with_hook(
             &caller,
