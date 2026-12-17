@@ -27,8 +27,8 @@ pub enum BridgeError {
 
 #[contracttype]
 pub enum StablBridgeKeys {
-    StablBridgeData,
-    ForwardHook,
+    StablBridgeData = 1,
+    ForwardHook = 2,
 }
 
 #[contracttype]
