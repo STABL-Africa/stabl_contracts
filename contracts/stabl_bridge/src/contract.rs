@@ -1,5 +1,5 @@
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, String, TryIntoVal, contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
+    Address, Bytes, BytesN, Env, String, TryIntoVal, contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token, panic_with_error,
 };
 
 
@@ -19,30 +19,39 @@ pub trait TmmContract {
 
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Error {
+pub enum BridgeError {
     ContractConfigInvalid = 1000,
 }
 
 #[contracttype]
 pub enum StablBridgeKeys {
-    TokenMintMessenger,
+    StablBridgeData,
+}
+
+#[contracttype]
+pub struct StablBridgeData {
+    pub token_mint_messenger: Address,
+    pub token: Address
 }
 
 #[contract]
 pub struct StablBridge;
 
 impl StablBridge {
-    pub fn __constructor(e: &Env, tmm: Address) {
+    pub fn __constructor(e: &Env, tmm: Address, token: Address) {
         e.storage().instance().set(
-            &StablBridgeKeys::TokenMintMessenger,
-            &tmm,
+            &StablBridgeKeys::StablBridgeData,
+            &StablBridgeData{token_mint_messenger: tmm, token: token,},
         );
     }
 
-    pub fn bridge(e: &Env, sender: Address) {
-        // let tmm_address: Result<Address, Error> = e.storage().instance().get(
-        //     &StablBridgeKeys::TokenMintMessenger).ok_or(Error::ContractConfigInvalid);
-        // let tmm_client = TmmClient::new(e, &tmm_address?);
+    pub fn bridge(e: &Env, caller: Address, amount: i128, destination_domain: u32, mint_recipient: BytesN<32>, max_fee: i128,) {
+        caller.require_auth();
+       let bridge_data: StablBridgeData = e.storage().instance().get(
+        &StablBridgeKeys::StablBridgeData).unwrap_or_else(|| panic_with_error!(e, BridgeError::ContractConfigInvalid));
+
+        let tmm_client = TmmClient::new(e, &bridge_data.token_mint_messenger);
+        let destination_caller = BytesN::from_array(e, &[0u8; 32]);
         // tmm_client.deposit_for_burn_with_hook(
         //     &caller,
         //     &amount,
