@@ -45,6 +45,8 @@ impl StablBridge {
         data
     };
 
+    const MIN_FINALITY_THRESHOLD: u32 = 1000;
+
     pub fn __constructor(e: &Env, tmm: Address, token: Address) {
         e.storage().instance().set(
             &StablBridgeKeys::StablBridgeData,
@@ -81,7 +83,7 @@ impl StablBridge {
             &burn_token,
             &destination_caller,
             &max_fee,
-            &live_until_ledger,
+            &Self::MIN_FINALITY_THRESHOLD,
             &hook_data,
         );
     }
