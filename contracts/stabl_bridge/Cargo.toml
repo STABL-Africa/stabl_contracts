@@ -1,0 +1,26 @@
+[package]
+name = "stabl-bridge"
+description = "Wrapper over the CCTP token messenger that pins the forwarding hook, fee cap and destination domains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+# Marks this crate as a Soroban contract so `stellar-scaffold build` treats a
+# normal cargo dependency on it from another contract crate as a build-order
+# edge: this crate is built before any crate that depends on it.
+[package.metadata.stellar]
+contract = true
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

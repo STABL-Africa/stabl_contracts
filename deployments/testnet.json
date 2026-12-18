@@ -35,6 +35,10 @@
     "stabl_escrow": {
       "id": "CDG57QUFXNWUHEKUGAV6XUPCXZSOLEVS3YFYBSKDROH74GLRUMRNA6GT",
       "deployed_at": "2026-11-08T20:21:11+00:00"
+    },
+    "stabl_bridge": {
+      "id": "CAUQGQ4WUTW7377VMA4KLLOLZ6ZF7Y3V3PWAME54A3UVEMSKTNLB5WJA",
+      "deployed_at": "2026-12-18T11:30:35+00:00"
     }
   }
 }

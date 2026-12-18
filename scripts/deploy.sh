@@ -175,6 +175,24 @@ if [ "$NETWORK" = testnet ]; then
   wanted stabl_escrow && deploy stabl_escrow
 fi
 
+# stabl_bridge: wrapper over the CCTP TokenMessengerMinter. The constructor
+# pins the messenger and the USDC asset contract; fee caps and destination
+# domains are constants in the contract. No admin and no upgrade: changing any
+# of these is a new deployment.
+if wanted stabl_bridge; then
+  case "$NETWORK" in
+    testnet)
+      BRIDGE_TMM=CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP
+      BRIDGE_TOKEN=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
+      ;;
+    mainnet)
+      BRIDGE_TMM=CAE2G5Z77UP7GYPYGFOWFGW7C7J6I4YP2AFGSADRKQY62SYUFLPNFTXL
+      BRIDGE_TOKEN=CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75
+      ;;
+  esac
+  deploy stabl_bridge -- --tmm "$BRIDGE_TMM" --token "$BRIDGE_TOKEN"
+fi
+
 echo
 echo "Deployments written to $DEPLOYMENTS"
 cat "$DEPLOYMENTS"
