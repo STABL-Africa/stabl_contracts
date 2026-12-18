@@ -1,6 +1,6 @@
 use soroban_sdk::{
     contract, contractclient, contracterror, contractimpl, contracttype, panic_with_error, token,
-    Address, Bytes, BytesN, Env, Vec,
+    Address, Bytes, BytesN, Env,
 };
 
 #[contractclient(name = "TmmClient")]
@@ -33,13 +33,12 @@ pub enum BridgeError {
 #[contracttype]
 pub enum StablBridgeKeys {
     StablBridgeData = 1,
-    ForwardHook = 2,
 }
 
 #[contracttype]
 /// `(tmm, token)`: the token messenger, the token it
 /// burns, both are `Address` type so order is very important.
-pub struct StablBridgeData(pub Address, pub Address,);
+pub struct StablBridgeData(pub Address, pub Address);
 
 const FORWARD_HOOK: [u8; 32] = {
     let mut data = [0u8; 32];
@@ -66,11 +65,7 @@ pub struct StablBridge;
 impl StablBridge {
     /// Intentionally no admin or upgrade, config is fixed at deploy time.
     /// If different tokens and tmms are needed deploy a new instance.
-    pub fn __constructor(
-        e: &Env,
-        tmm: Address,
-        token: Address,
-    ) {
+    pub fn __constructor(e: &Env, tmm: Address, token: Address) {
         e.storage().instance().set(
             &StablBridgeKeys::StablBridgeData,
             &StablBridgeData(tmm, token),
@@ -120,13 +115,11 @@ impl StablBridge {
             panic_with_error!(e, BridgeError::InvalidMaxFee);
         }
 
-        if max_fee > FEE_CAP {
+        if destination_domain != ETH_DOMAIN && max_fee > FEE_CAP {
             panic_with_error!(e, BridgeError::InvalidMaxFee);
         }
 
-        let domains: Vec<u32> = Vec::from_array(e, ALLOWED_DOMAINS);
-
-        if !domains.contains(destination_domain) {
+        if !ALLOWED_DOMAINS.contains(&destination_domain) {
             panic_with_error!(e, BridgeError::InvalidDomain);
         }
 

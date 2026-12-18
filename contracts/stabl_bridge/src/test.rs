@@ -15,6 +15,8 @@ const EXPIRY: u32 = 10_050;
 const BALANCE: i128 = 30_000_000;
 const AMOUNT: i128 = 10_000_000;
 const FEE: i128 = 100_000;
+const FEE_CAP: i128 = 5_000_000;
+const ETH_FEE_CAP: i128 = 15_000_000;
 const REJECTED: u32 = 77;
 
 #[contract]
@@ -151,7 +153,7 @@ impl Setup<'_> {
                         &self.token.address,
                         BytesN::from_array(e, &[0; 32]),
                         self.fee,
-                        1_000u32,
+                        2_000u32,
                         Bytes::from_slice(e, &hook),
                     )
                         .into_val(e),
@@ -215,7 +217,9 @@ fn no_caller_authorization_leaves_funds_untouched() {
 fn changing_the_recipient_after_authorization_fails() {
     let mut s = Setup::new();
     s.authorize();
-    s.recipient = BytesN::from_array(&s.env, &[0x55; 32]);
+    let mut other = [0x55; 32];
+    other[..12].fill(0);
+    s.recipient = BytesN::from_array(&s.env, &other);
     assert!(s.submit().is_err());
     s.assert_funds(BALANCE, 0);
 }
@@ -293,7 +297,13 @@ fn nonpositive_and_subunit_amounts_cannot_leave_an_approval() {
         s.amount = amount;
         s.fee = fee;
         s.authorize();
-        assert!(s.submit().is_err(), "amount {amount}, fee {fee}");
+        assert_eq!(
+            s.submit(),
+            Err(Error::from_contract_error(
+                BridgeError::InvalidAmount as u32
+            )),
+            "amount {amount}, fee {fee}"
+        );
         s.assert_funds(BALANCE, 0);
     }
 }
@@ -318,13 +328,14 @@ fn invalid_max_fee_preserves_the_existing_allowance() {
 
 #[test]
 fn smallest_and_largest_representable_fees_are_forwarded_exactly() {
-    for fee in [10, AMOUNT - 10] {
+    for (amount, fee) in [(AMOUNT, 10), (20, 10), (FEE_CAP + 10, FEE_CAP)] {
         let mut s = Setup::new();
+        s.amount = amount;
         s.fee = fee;
         let expected = s.authorize();
         assert_eq!(s.submit(), Ok(()));
         assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
-        s.assert_funds(BALANCE - AMOUNT, 0);
+        s.assert_funds(BALANCE - amount, 0);
     }
 }
 
@@ -428,4 +439,76 @@ fn a_valid_signature_cannot_extend_an_expired_approval() {
         ))
     );
     s.assert_funds(BALANCE, 0);
+}
+
+fn assert_rejected(s: &Setup, error: BridgeError) {
+    s.approve(1230, EXPIRY + 100);
+    s.authorize();
+    assert_eq!(s.submit(), Err(Error::from_contract_error(error as u32)));
+    s.assert_funds(BALANCE, 1230);
+}
+
+#[test]
+fn max_fee_may_reach_the_cap_but_not_exceed_it() {
+    for (domain, cap) in [(6, FEE_CAP), (5, FEE_CAP), (0, ETH_FEE_CAP)] {
+        let mut s = Setup::new();
+        s.domain = domain;
+        s.amount = BALANCE;
+        s.fee = cap;
+        let expected = s.authorize();
+        assert_eq!(s.submit(), Ok(()), "domain {domain}");
+        assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
+        s.assert_funds(0, 0);
+
+        let mut s = Setup::new();
+        s.domain = domain;
+        s.amount = BALANCE;
+        s.fee = cap + 10;
+        assert_rejected(&s, BridgeError::InvalidMaxFee);
+    }
+}
+
+#[test]
+fn every_allowed_domain_is_accepted() {
+    for domain in [0, 3, 5, 6, 7, 10, 26] {
+        let mut s = Setup::new();
+        s.domain = domain;
+        s.authorize();
+        assert_eq!(s.submit(), Ok(()), "domain {domain}");
+    }
+}
+
+#[test]
+fn a_domain_outside_the_allowlist_is_rejected_before_approval() {
+    for domain in [1, 2, 4, 8, 9, 25, 27, u32::MAX] {
+        let mut s = Setup::new();
+        s.domain = domain;
+        assert_rejected(&s, BridgeError::InvalidDomain);
+    }
+}
+
+#[test]
+fn an_evm_recipient_must_be_left_padded_with_twelve_zero_bytes() {
+    // A 20-byte address written at the front of the word, a full 32-byte key,
+    // and a single stray byte in the padding.
+    let mut left_aligned = [0u8; 32];
+    left_aligned[..20].fill(0x42);
+    let mut stray = [0x42; 32];
+    stray[..12].fill(0);
+    stray[11] = 1;
+    for recipient in [left_aligned, [0xa5; 32], stray] {
+        let mut s = Setup::new();
+        s.recipient = BytesN::from_array(&s.env, &recipient);
+        assert_rejected(&s, BridgeError::InvalidRecipient);
+    }
+}
+
+#[test]
+fn a_zero_recipient_is_rejected_on_every_domain() {
+    for domain in [5, 6] {
+        let mut s = Setup::new();
+        s.domain = domain;
+        s.recipient = BytesN::from_array(&s.env, &[0; 32]);
+        assert_rejected(&s, BridgeError::InvalidRecipient);
+    }
 }
