@@ -1,0 +1,6 @@
+# The wasm embeds the compiler version, so the toolchain decides the wasm hash.
+# Bump deliberately; a bump changes every contract's hash.
+[toolchain]
+channel = "1.100.0"
+targets = ["wasm32v1-none"]
+components = ["rustfmt"]
