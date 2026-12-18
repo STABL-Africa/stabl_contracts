@@ -105,12 +105,6 @@ impl StablBridge {
             panic_with_error!(e, BridgeError::InvalidMaxFee);
         }
 
-        let StablBridgeData(tmm, burn_token) = e
-            .storage()
-            .instance()
-            .get(&StablBridgeKeys::StablBridgeData)
-            .unwrap_or_else(|| panic_with_error!(e, BridgeError::ContractConfigInvalid));
-
         if destination_domain == ETH_DOMAIN && max_fee > ETH_FEE_CAP {
             panic_with_error!(e, BridgeError::InvalidMaxFee);
         }
@@ -128,6 +122,12 @@ impl StablBridge {
         if recipient == [0u8; 32] || (is_evm && recipient[..12] != [0u8; 12]) {
             panic_with_error!(e, BridgeError::InvalidRecipient);
         }
+
+        let StablBridgeData(tmm, burn_token) = e
+            .storage()
+            .instance()
+            .get(&StablBridgeKeys::StablBridgeData)
+            .unwrap_or_else(|| panic_with_error!(e, BridgeError::ContractConfigInvalid));
 
         let tmm_client = TmmClient::new(e, &tmm);
         let destination_caller = BytesN::from_array(e, &[0u8; 32]);
