@@ -62,6 +62,7 @@ struct Setup<'a> {
     domain: u32,
     recipient: BytesN<32>,
     fee: i128,
+    expiry: u32,
 }
 
 impl Setup<'_> {
@@ -90,6 +91,7 @@ impl Setup<'_> {
             domain: 6,
             recipient: BytesN::from_array(&env, &recipient),
             fee: FEE,
+            expiry: EXPIRY,
             env,
         }
     }
@@ -101,6 +103,7 @@ impl Setup<'_> {
             &self.domain,
             &self.recipient,
             &self.fee,
+            &self.expiry,
         ) {
             Ok(Ok(())) => Ok(()),
             Err(Ok(error)) => Err(error),
@@ -110,7 +113,11 @@ impl Setup<'_> {
 
     // Authorize only the exact invocation tree the caller reviewed. The hook,
     // finality and destination caller are independent expectations.
-    fn authorize(&self, expiry: u32) -> AuthorizedInvocation {
+    fn authorize(&self) -> AuthorizedInvocation {
+        self.authorize_approval(self.expiry)
+    }
+
+    fn authorize_approval(&self, approval_expiry: u32) -> AuthorizedInvocation {
         let e = &self.env;
         let mut hook = [0u8; 32];
         hook[..12].copy_from_slice(b"cctp-forward");
@@ -123,13 +130,14 @@ impl Setup<'_> {
                 self.domain,
                 &self.recipient,
                 self.fee,
+                self.expiry,
             )
                 .into_val(e),
             sub_invokes: &[
                 MockAuthInvoke {
                     contract: &self.token.address,
                     fn_name: "approve",
-                    args: (&self.caller, &self.messenger, self.amount, expiry).into_val(e),
+                    args: (&self.caller, &self.messenger, self.amount, approval_expiry).into_val(e),
                     sub_invokes: &[],
                 },
                 MockAuthInvoke {
@@ -178,7 +186,7 @@ impl Setup<'_> {
 #[test]
 fn one_caller_authorizes_only_the_exact_approval_and_forwarded_burn() {
     let s = Setup::new();
-    let expected = s.authorize(EXPIRY);
+    let expected = s.authorize();
     assert_eq!(s.submit(), Ok(()));
     assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
     s.assert_funds(BALANCE - AMOUNT, 0);
@@ -189,7 +197,7 @@ fn solana_recipient_keeps_all_32_bytes_and_the_standard_hook() {
     let mut s = Setup::new();
     s.domain = 5;
     s.recipient = BytesN::from_array(&s.env, &[0xa5; 32]);
-    let expected = s.authorize(EXPIRY);
+    let expected = s.authorize();
     assert_eq!(s.submit(), Ok(()));
     assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
     s.assert_funds(BALANCE - AMOUNT, 0);
@@ -206,7 +214,7 @@ fn no_caller_authorization_leaves_funds_untouched() {
 #[test]
 fn changing_the_recipient_after_authorization_fails() {
     let mut s = Setup::new();
-    s.authorize(EXPIRY);
+    s.authorize();
     s.recipient = BytesN::from_array(&s.env, &[0x55; 32]);
     assert!(s.submit().is_err());
     s.assert_funds(BALANCE, 0);
@@ -215,7 +223,16 @@ fn changing_the_recipient_after_authorization_fails() {
 #[test]
 fn a_different_approval_expiry_is_not_authorized() {
     let s = Setup::new();
-    s.authorize(EXPIRY + 1);
+    s.authorize_approval(EXPIRY + 1);
+    assert!(s.submit().is_err());
+    s.assert_funds(BALANCE, 0);
+}
+
+#[test]
+fn changing_the_root_expiry_fails_even_when_the_approval_matches() {
+    let mut s = Setup::new();
+    s.authorize_approval(EXPIRY + 1);
+    s.expiry = EXPIRY + 1;
     assert!(s.submit().is_err());
     s.assert_funds(BALANCE, 0);
 }
@@ -225,7 +242,7 @@ fn a_successful_burn_replaces_and_consumes_a_previous_allowance() {
     for prior in [AMOUNT / 2, AMOUNT * 2] {
         let s = Setup::new();
         s.approve(prior, EXPIRY + 100);
-        s.authorize(EXPIRY);
+        s.authorize();
         assert_eq!(s.submit(), Ok(()));
         s.assert_funds(BALANCE - AMOUNT, 0);
     }
@@ -238,7 +255,7 @@ fn an_expired_allowance_does_not_prevent_a_fresh_approval() {
     s.approve(AMOUNT, LEDGER - 1);
     s.env.ledger().set_sequence_number(LEDGER);
     s.assert_funds(BALANCE, 0);
-    s.authorize(EXPIRY);
+    s.authorize();
     assert_eq!(s.submit(), Ok(()));
     s.assert_funds(BALANCE - AMOUNT, 0);
 }
@@ -253,7 +270,7 @@ fn messenger_failure_after_debit_restores_balance_and_prior_allowance() {
             .instance()
             .set(&symbol_short!("fail"), &true);
     });
-    s.authorize(EXPIRY);
+    s.authorize();
     assert_eq!(s.submit(), Err(Error::from_contract_error(REJECTED)));
     s.assert_funds(BALANCE, 1230);
     s.env.ledger().set_sequence_number(EXPIRY + 1);
@@ -264,7 +281,7 @@ fn messenger_failure_after_debit_restores_balance_and_prior_allowance() {
 fn insufficient_balance_rolls_back_the_approval() {
     let mut s = Setup::new();
     s.amount = BALANCE + 10;
-    s.authorize(EXPIRY);
+    s.authorize();
     assert!(s.submit().is_err());
     s.assert_funds(BALANCE, 0);
 }
@@ -282,7 +299,7 @@ fn invalid_amounts_and_fees_cannot_leave_an_approval() {
         let mut s = Setup::new();
         s.amount = amount;
         s.fee = fee;
-        s.authorize(EXPIRY);
+        s.authorize();
         assert!(s.submit().is_err(), "amount {amount}, fee {fee}");
         s.assert_funds(BALANCE, 0);
     }
@@ -297,7 +314,7 @@ fn missing_configuration_fails_before_approval() {
             .instance()
             .remove(&StablBridgeKeys::StablBridgeData);
     });
-    s.authorize(EXPIRY);
+    s.authorize();
     assert_eq!(
         s.submit(),
         Err(Error::from_contract_error(
@@ -309,24 +326,73 @@ fn missing_configuration_fails_before_approval() {
 
 #[test]
 fn unrepresentable_seventh_decimal_is_rejected_before_approval() {
-    let mut s = Setup::new();
-    s.amount = AMOUNT + 9;
-    s.authorize(EXPIRY);
-    let result = s.submit();
-    let remaining = s.token.allowance(&s.caller, &s.messenger);
-    assert!(
-        result.is_err(),
-        "noncanonical burn succeeded with {remaining} units still approved"
-    );
-    s.assert_funds(BALANCE, 0);
+    for remainder in 1..=9 {
+        for (amount, fee) in [(AMOUNT + remainder, FEE), (AMOUNT, FEE + remainder)] {
+            let mut s = Setup::new();
+            s.amount = amount;
+            s.fee = fee;
+            s.authorize();
+            assert_eq!(
+                s.submit(),
+                Err(Error::from_contract_error(
+                    BridgeError::InvalidAmount as u32
+                )),
+                "amount {amount}, fee {fee}"
+            );
+            s.assert_funds(BALANCE, 0);
+        }
+    }
+}
+
+#[test]
+fn approval_window_includes_the_current_ledger_and_the_hundredth_ledger() {
+    for expiry in [LEDGER, LEDGER + 100] {
+        let mut s = Setup::new();
+        s.expiry = expiry;
+        let expected = s.authorize();
+        assert_eq!(s.submit(), Ok(()));
+        assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
+        s.assert_funds(BALANCE - AMOUNT, 0);
+    }
+}
+
+#[test]
+fn out_of_range_expiry_preserves_the_existing_allowance() {
+    for expiry in [LEDGER - 1, LEDGER + 101, u32::MAX] {
+        let mut s = Setup::new();
+        s.expiry = expiry;
+        s.approve(1230, LEDGER + 200);
+        s.authorize();
+        assert_eq!(
+            s.submit(),
+            Err(Error::from_contract_error(
+                BridgeError::InvalidExpiry as u32
+            ))
+        );
+        s.assert_funds(BALANCE, 1230);
+    }
 }
 
 #[test]
 fn signed_approval_stays_valid_across_the_next_ledger_before_expiry() {
     let s = Setup::new();
-    // A change from 10,000 to 10,001 must NOT move the signed expiry to 10,100.
-    s.authorize(EXPIRY);
+    let expected = s.authorize();
     s.env.ledger().set_sequence_number(LEDGER + 1);
     assert_eq!(s.submit(), Ok(()));
+    assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
     s.assert_funds(BALANCE - AMOUNT, 0);
+}
+
+#[test]
+fn a_valid_signature_cannot_extend_an_expired_approval() {
+    let s = Setup::new();
+    s.authorize();
+    s.env.ledger().set_sequence_number(EXPIRY + 1);
+    assert_eq!(
+        s.submit(),
+        Err(Error::from_contract_error(
+            BridgeError::InvalidExpiry as u32
+        ))
+    );
+    s.assert_funds(BALANCE, 0);
 }
