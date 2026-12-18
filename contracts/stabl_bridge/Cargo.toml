@@ -1,9 +1,12 @@
 [package]
 name = "stabl-bridge"
-version = "0.0.0"
-edition = "2021"
-license = "MIT"
-repository = "https://github.com/STABL-Africa/stabl_contracts"
+description = "Wrapper over the CCTP token messenger that pins the forwarding hook, fee cap and destination domains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
 publish = false
 
 [lib]

@@ -1,0 +1,3 @@
+# Crates are edition 2024; keep the 2021 formatting style so the edition bump
+# does not reorder every import in the workspace.
+style_edition = "2021"

@@ -4,6 +4,14 @@ members = [
   "contracts/*",
 ]
 
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.91"
+authors = ["STABL"]
+license = "MIT"
+repository = "https://github.com/STABL-Africa/stabl_contracts"
+
 [workspace.dependencies]
 soroban-sdk = "27"
 stellar-accounts = { git = "https://github.com/OpenZeppelin/stellar-contracts.git", rev = "ec749c3b75971f2c35ced1bea3e2a7e536e91cda", package = "stellar-accounts" }
