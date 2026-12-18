@@ -25,6 +25,7 @@ pub enum BridgeError {
     ContractConfigInvalid = 1000,
     InvalidExpiry = 1001,
     InvalidAmount = 1002,
+    InvalidMaxFee = 1003,
 }
 
 #[contracttype]
@@ -71,7 +72,11 @@ impl StablBridge {
             panic_with_error!(e, BridgeError::InvalidExpiry);
         }
 
-        if max_fee % 10 != 0 || amount % 10 != 0 {
+        if max_fee % 10 != 0 || max_fee <= 0 || max_fee >= amount {
+            panic_with_error!(e, BridgeError::InvalidMaxFee);
+        }
+
+        if amount <= 0 || amount % 10 != 0  {
             panic_with_error!(e, BridgeError::InvalidAmount);
         }
 
