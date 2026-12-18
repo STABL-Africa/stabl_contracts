@@ -11,9 +11,10 @@ deploy-testnet:
 	scripts/deploy.sh testnet
 
 # Real XLM. Prompts for confirmation; identity `deployer-mainnet` must exist
-# and be funded. Pass CONTRACTS="name ..." to redeploy a subset.
+# and be funded. One released contract at a time, never a local build:
+#   make deploy-mainnet RELEASE_TAG=stabl_bridge-v1.0.0 CONTRACTS=stabl_bridge
 deploy-mainnet:
-	scripts/deploy.sh mainnet deployer-mainnet $(CONTRACTS)
+	RELEASE_TAG=$(RELEASE_TAG) scripts/deploy.sh mainnet deployer-mainnet $(CONTRACTS)
 
 # Refill the deployer account from friendbot (testnet lumens run out).
 fund:

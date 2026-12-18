@@ -9,8 +9,9 @@ Stellar smart accounts — custom account contracts implementing
 - `make test` — cargo unit tests (no network)
 - `make build` — `stellar contract build` → `target/wasm32v1-none/release/*.wasm`
 - `make deploy-testnet` — deploy all contracts, update `deployments/testnet.json`
-- `make deploy-mainnet` — same against mainnet from `deployer-mainnet`,
-  prompts first, writes `deployments/mainnet.json`
+- `make deploy-mainnet RELEASE_TAG=<contract>-v<x.y.z> CONTRACTS=<contract>` —
+  deploys that one released wasm to mainnet from `deployer-mainnet`, prompts
+  first, writes `deployments/mainnet.json`
 - Toolchain lives at `~/.cargo/bin` (rustup) + `stellar` CLI (Homebrew)
 
 ## Conventions
@@ -33,6 +34,11 @@ Stellar smart accounts — custom account contracts implementing
   `stabl_account_factory` whenever `stabl_multi_signer` is re-uploaded.
 - `smart_account` (reference contract) is testnet-only; the script skips it on
   mainnet.
+- Mainnet releases: `.github/workflows/release.yml` builds one contract per
+  `<contract>-v<x.y.z>` tag and publishes the attested wasm; `scripts/deploy.sh`
+  downloads that wasm and deploys it by hash. It refuses local builds on
+  mainnet. A local rebuild only reproduces the release hash with the same
+  `--meta source_repo=...` flag the workflow passes.
 - Mainnet deploys run from a laptop, not CI or the server. Contract addresses
   are public by design (wasm is on-chain and this repo is public); user
   account addresses never go in the manifest.

@@ -1,0 +1,104 @@
+name: Release
+
+# Builds ONE contract and publishes its wasm with a build attestation (SEP-55
+# contract build verification) under the tag `<contract>-v<version>`, for
+# example `stabl_bridge-v1.0.0`. Nothing is deployed from here: a person
+# deploys the released wasm by hash with scripts/deploy.sh.
+#
+# Start it either way:
+#   - Actions > Release > Run workflow on main, giving the contract and
+#     version. The workflow creates the tag and the release.
+#   - Push a tag of that form, or create a release with a new tag in the
+#     GitHub UI. The wasm is attached to that release.
+on:
+  workflow_dispatch:
+    inputs:
+      contract:
+        description: Contract directory under contracts/, e.g. stabl_bridge
+        required: true
+      version:
+        description: Version without the v, e.g. 1.0.0
+        required: true
+  push:
+    tags:
+      - "*-v*"
+
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+
+jobs:
+  release:
+    name: build, attest, release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: resolve contract from tag
+        id: contract
+        env:
+          INPUT_CONTRACT: ${{ inputs.contract }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "releases are cut from main, not $GITHUB_REF" >&2
+              exit 1
+            fi
+            name="$INPUT_CONTRACT"
+            tag="$INPUT_CONTRACT-v$INPUT_VERSION"
+          else
+            tag="$GITHUB_REF_NAME"
+            name="${tag%-v*}"
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^[a-z0-9_]+-v[0-9]+\.[0-9]+\.[0-9]+$' \
+            || [ ! -f "contracts/$name/Cargo.toml" ]; then
+            echo "'$tag' is not <contract>-v<x.y.z> for a contract under contracts/" >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # rust-toolchain.toml pins the compiler, target and components; the wasm
+      # embeds the compiler version, so the pin decides the hash.
+      - name: install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: stellar/stellar-cli@v27.0.0
+
+      # `source_repo` is what a verifier reads from the on-chain wasm to find
+      # this repository's attestation. It is part of the wasm, so a local
+      # rebuild must pass the same --meta to reproduce the hash.
+      - name: build
+        id: build
+        run: |
+          stellar contract build --locked \
+            --manifest-path "contracts/${{ steps.contract.outputs.name }}/Cargo.toml" \
+            --out-dir release \
+            --meta "source_repo=github:${{ github.repository }}"
+          wasm="release/${{ steps.contract.outputs.name }}.wasm"
+          echo "wasm=$wasm" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$wasm" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.build.outputs.wasm }}
+
+      # Attach to the release if one already exists for the tag (created in
+      # the GitHub UI); otherwise create it, and the tag with it, at this commit.
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.contract.outputs.tag }}
+          WASM: ${{ steps.build.outputs.wasm }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          notes="wasm sha256: \`$SHA256\`
+          commit: \`$GITHUB_SHA\`"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$WASM"
+            gh release edit "$TAG" --notes "$notes"
+          else
+            gh release create "$TAG" "$WASM" --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
+          fi

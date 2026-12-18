@@ -12,6 +12,10 @@
 #
 # Mainnet asks for confirmation unless CONFIRM=1 is set. There is no friendbot:
 # the identity must already exist and hold enough XLM for the uploads.
+#
+# Mainnet never deploys a local build. It takes RELEASE_TAG=<contract>-v<version>
+# and exactly one contract name, downloads that release's wasm (built and
+# attested by .github/workflows/release.yml) and deploys it by hash.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -66,14 +70,44 @@ if [ "$NETWORK" = mainnet ] && [ "${CONFIRM:-0}" != 1 ]; then
   [ "$answer" = mainnet ] || { echo "aborted"; exit 1; }
 fi
 
-echo "==> Building contracts"
-stellar contract build
+REPO="STABL-Africa/stabl_contracts"
+RELEASE_TAG="${RELEASE_TAG:-}"
+WASM_DIR="target/wasm32v1-none/release"
+
+if [ -n "$RELEASE_TAG" ]; then
+  RELEASE_NAME="${RELEASE_TAG%-v*}"
+  if [ ${#ONLY[@]} -ne 1 ] || [ "${ONLY[0]}" != "$RELEASE_NAME" ]; then
+    echo "RELEASE_TAG=$RELEASE_TAG deploys exactly one contract: pass '$RELEASE_NAME' as the only name" >&2
+    exit 1
+  fi
+  WASM_DIR=$(mktemp -d)
+  echo "==> Downloading $RELEASE_NAME.wasm from release $RELEASE_TAG"
+  curl -fsSL -o "$WASM_DIR/$RELEASE_NAME.wasm" \
+    "https://github.com/$REPO/releases/download/$RELEASE_TAG/$RELEASE_NAME.wasm"
+  RELEASE_SHA=$(shasum -a 256 "$WASM_DIR/$RELEASE_NAME.wasm" | cut -d' ' -f1)
+  echo "    sha256 $RELEASE_SHA"
+  # Presence check only: confirms GitHub holds a build attestation for this
+  # exact wasm. It does not verify the attestation's signature.
+  if ! curl -fsSL "https://api.github.com/repos/$REPO/attestations/sha256:$RELEASE_SHA" \
+      | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('attestations') else 1)"; then
+    echo "no build attestation found for sha256:$RELEASE_SHA in $REPO" >&2
+    exit 1
+  fi
+  echo "    build attestation found"
+elif [ "$NETWORK" = mainnet ]; then
+  echo "mainnet deploys need RELEASE_TAG=<contract>-v<version> and that one contract name" >&2
+  exit 1
+else
+  echo "==> Building contracts"
+  stellar contract build
+fi
 
 # Merge one entry into the manifest, creating the file on first use.
 record() {
   python3 - "$DEPLOYMENTS" "$NETWORK" "$PASSPHRASE" "$RPC_URL" "$HORIZON_URL" "$@" <<'PY'
 import json, os, sys, datetime
 path, network, passphrase, rpc, horizon, name, field, value = sys.argv[1:9]
+wasm_hash, release = (sys.argv[9:11] + ["", ""])[:2]
 data = {}
 if os.path.exists(path):
     with open(path) as f:
@@ -86,10 +120,16 @@ entry = data.setdefault("contracts", {}).setdefault(name, {})
 stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 if field == "id":
     # A fresh instance replaces any previous entry wholesale.
-    data["contracts"][name] = {"id": value, "deployed_at": stamp}
+    entry = data["contracts"][name] = {"id": value, "deployed_at": stamp}
+    if wasm_hash:
+        entry["wasm_hash"] = wasm_hash
 else:
     entry["wasm_hash"] = value
     entry["uploaded_at"] = stamp
+if release:
+    entry["release"] = release
+else:
+    entry.pop("release", None)
 os.makedirs(os.path.dirname(path), exist_ok=True)
 with open(path, "w") as f:
     json.dump(data, f, indent=2)
@@ -97,19 +137,40 @@ with open(path, "w") as f:
 PY
 }
 
+# Upload a contract's wasm and print its on-chain hash. The hash the network
+# reports must equal the sha256 of the file we meant to upload.
+upload_wasm() {
+  local name=$1 wasm="$WASM_DIR/$1.wasm"
+  local expected hash
+  expected=$(shasum -a 256 "$wasm" | cut -d' ' -f1)
+  hash=$(stellar contract upload \
+    --wasm "$wasm" \
+    --source "$IDENTITY" \
+    "${NET_ARGS[@]}" | tail -1)
+  if [ "$hash" != "$expected" ]; then
+    echo "$name: uploaded wasm hash $hash does not match local file $expected" >&2
+    exit 1
+  fi
+  echo "$hash"
+}
+
+# Upload, then instantiate from the uploaded hash rather than from the file,
+# so the instance provably runs the wasm that was checked.
 deploy() {
   local name=$1
   shift
   echo "==> Deploying $name"
-  local id
+  local hash id
+  hash=$(upload_wasm "$name")
+  echo "    $name wasm_hash -> $hash"
   id=$(stellar contract deploy \
-    --wasm "target/wasm32v1-none/release/${name}.wasm" \
+    --wasm-hash "$hash" \
     --source "$IDENTITY" \
     "${NET_ARGS[@]}" \
     --alias "${name}" \
     "$@" | tail -1)
   echo "    $name -> $id"
-  record "$name" id "$id"
+  record "$name" id "$id" "$hash" "$RELEASE_TAG"
 }
 
 # Upload a contract's wasm without instantiating it, recording the wasm hash.
@@ -119,12 +180,9 @@ upload() {
   local name=$1
   echo "==> Uploading $name wasm"
   local hash
-  hash=$(stellar contract upload \
-    --wasm "target/wasm32v1-none/release/${name}.wasm" \
-    --source "$IDENTITY" \
-    "${NET_ARGS[@]}" | tail -1)
+  hash=$(upload_wasm "$name")
   echo "    $name wasm_hash -> $hash"
-  record "$name" wasm_hash "$hash"
+  record "$name" wasm_hash "$hash" "" "$RELEASE_TAG"
 }
 
 # True when no subset was given, or when $1 is in the subset.
