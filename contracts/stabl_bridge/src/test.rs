@@ -287,15 +287,8 @@ fn insufficient_balance_rolls_back_the_approval() {
 }
 
 #[test]
-fn invalid_amounts_and_fees_cannot_leave_an_approval() {
-    for (amount, fee) in [
-        (-10, FEE),
-        (0, FEE),
-        (9, 0),
-        (AMOUNT, -10),
-        (AMOUNT, AMOUNT),
-        (AMOUNT, AMOUNT + 10),
-    ] {
+fn nonpositive_and_subunit_amounts_cannot_leave_an_approval() {
+    for (amount, fee) in [(-10, FEE), (0, FEE), (9, 0)] {
         let mut s = Setup::new();
         s.amount = amount;
         s.fee = fee;
@@ -303,6 +296,45 @@ fn invalid_amounts_and_fees_cannot_leave_an_approval() {
         assert!(s.submit().is_err(), "amount {amount}, fee {fee}");
         s.assert_funds(BALANCE, 0);
     }
+}
+
+#[test]
+fn invalid_max_fee_preserves_the_existing_allowance() {
+    for fee in [-10, 0, AMOUNT, AMOUNT + 10, i128::MAX] {
+        let mut s = Setup::new();
+        s.fee = fee;
+        s.approve(1230, EXPIRY + 100);
+        s.authorize();
+        assert_eq!(
+            s.submit(),
+            Err(Error::from_contract_error(
+                BridgeError::InvalidMaxFee as u32
+            )),
+            "fee {fee}"
+        );
+        s.assert_funds(BALANCE, 1230);
+    }
+}
+
+#[test]
+fn smallest_and_largest_representable_fees_are_forwarded_exactly() {
+    for fee in [10, AMOUNT - 10] {
+        let mut s = Setup::new();
+        s.fee = fee;
+        let expected = s.authorize();
+        assert_eq!(s.submit(), Ok(()));
+        assert_eq!(s.env.auths(), std::vec![(s.caller.clone(), expected)]);
+        s.assert_funds(BALANCE - AMOUNT, 0);
+    }
+}
+
+#[test]
+fn changing_the_max_fee_after_authorization_fails() {
+    let mut s = Setup::new();
+    s.authorize();
+    s.fee += 10;
+    assert!(s.submit().is_err());
+    s.assert_funds(BALANCE, 0);
 }
 
 #[test]
@@ -327,16 +359,17 @@ fn missing_configuration_fails_before_approval() {
 #[test]
 fn unrepresentable_seventh_decimal_is_rejected_before_approval() {
     for remainder in 1..=9 {
-        for (amount, fee) in [(AMOUNT + remainder, FEE), (AMOUNT, FEE + remainder)] {
+        for (amount, fee, error) in [
+            (AMOUNT + remainder, FEE, BridgeError::InvalidAmount),
+            (AMOUNT, FEE + remainder, BridgeError::InvalidMaxFee),
+        ] {
             let mut s = Setup::new();
             s.amount = amount;
             s.fee = fee;
             s.authorize();
             assert_eq!(
                 s.submit(),
-                Err(Error::from_contract_error(
-                    BridgeError::InvalidAmount as u32
-                )),
+                Err(Error::from_contract_error(error as u32)),
                 "amount {amount}, fee {fee}"
             );
             s.assert_funds(BALANCE, 0);

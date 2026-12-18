@@ -76,7 +76,7 @@ impl StablBridge {
             panic_with_error!(e, BridgeError::InvalidMaxFee);
         }
 
-        if amount <= 0 || amount % 10 != 0  {
+        if amount <= 0 || amount % 10 != 0 {
             panic_with_error!(e, BridgeError::InvalidAmount);
         }
 

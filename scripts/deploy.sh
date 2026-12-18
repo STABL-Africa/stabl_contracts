@@ -175,6 +175,13 @@ if [ "$NETWORK" = testnet ]; then
   wanted stabl_escrow && deploy stabl_escrow
 fi
 
+# The bridge constructor pins the Testnet CCTP TokenMessengerMinter and USDC asset contract.
+if [ "$NETWORK" = testnet ] && wanted stabl_bridge; then
+  deploy stabl_bridge -- \
+    --tmm CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP \
+    --token CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
+fi
+
 echo
 echo "Deployments written to $DEPLOYMENTS"
 cat "$DEPLOYMENTS"
