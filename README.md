@@ -75,7 +75,7 @@ scripts/deploy.sh          build + deploy everything to a network, update its ma
 make test            # cargo unit tests (Env simulation, no network)
 make build           # compile contracts to wasm
 make deploy-testnet  # build, deploy to testnet, write deployments/testnet.json
-make deploy-mainnet  # same for mainnet from `deployer-mainnet`; prompts first
+make deploy-mainnet RELEASE_TAG=stabl_bridge-v1.0.0 CONTRACTS=stabl_bridge  # one released wasm to mainnet; prompts first
 make fund            # top up the testnet deployer account from friendbot
 ```
 
@@ -85,7 +85,11 @@ creates a *new* contract instance (new ID); the manifest always points at the
 latest. `scripts/deploy.sh <network> <identity> <name...>` redeploys a subset
 and leaves the other entries alone.
 
-Mainnet works the same way against `deployments/mainnet.json`. The identity
+Mainnet never deploys a local build. The Release workflow builds one contract
+per `<contract>-v<x.y.z>` tag and publishes the wasm with a build attestation;
+`make deploy-mainnet` downloads that wasm, checks the attestation exists,
+uploads it and instantiates it by hash, then records the ID, wasm hash and
+release in `deployments/mainnet.json`. The identity
 `deployer-mainnet` is created and funded by hand (`stellar keys generate
 deployer-mainnet`, then send it XLM); the script refuses to invent one. The
 deployer pays for uploads and nothing more: none of these contracts keep an
