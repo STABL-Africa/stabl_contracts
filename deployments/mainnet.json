@@ -1,0 +1,14 @@
+{
+  "network": "mainnet",
+  "network_passphrase": "Public Global Stellar Network ; September 2015",
+  "rpc_url": "https://mainnet.sorobanrpc.com",
+  "horizon_url": "https://horizon.stellar.org",
+  "contracts": {
+    "stabl_bridge": {
+      "id": "CCTX2MJJ45AWBMGSG2CDXIVTWCGMXPITI3SFSXIYANJ22HRAMBNSKSMJ",
+      "deployed_at": "2026-12-18T15:15:47+00:00",
+      "wasm_hash": "cf21c2bc0ae7fe25b0f970da4a52c1d3b0a70a6b842abad38ff27889187a6b5d",
+      "release": "stabl_bridge-v1.0.0"
+    }
+  }
+}
