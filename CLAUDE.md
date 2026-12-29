@@ -62,3 +62,5 @@ Stellar smart accounts — custom account contracts implementing
   `soroban-env-host` (it declares an unbounded `>= 2.0.0` requirement).
 - Soroban calls need Soroban RPC (`https://soroban-testnet.stellar.org`), not
   Horizon.
+
+@../stabl_shared/CLAUDE.md
